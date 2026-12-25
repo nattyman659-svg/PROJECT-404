@@ -59,13 +59,13 @@ export async function getSessionUser(): Promise<SessionUser | null> {
 
   const sql = await ensureSchema();
   const tokenHash = hashSessionToken(rawToken);
-  const now = Math.floor(Date.now() / 1000);
 
   const rows = (await sql`
     SELECT u.id, u.email
     FROM sessions s
     JOIN users u ON u.id = s.user_id
-    WHERE s.token_hash = ${tokenHash} AND s.expires_at > ${now}
+    WHERE s.token_hash = ${tokenHash}
+      AND s.expires_at > EXTRACT(EPOCH FROM NOW())::BIGINT
     LIMIT 1
   `) as Array<{ id: string; email: string }>;
 
