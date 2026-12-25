@@ -26,9 +26,13 @@ function computeStats(weeks: ContributionWeek[]) {
     .flatMap((w) => w.days)
     .sort((a, b) => a.date.localeCompare(b.date));
 
-  const today = new Date().toISOString().slice(0, 10);
-  // Keep only days up to today so future placeholder cells never affect streaks
-  const days = allDays.filter((d) => d.date <= today);
+// Include any day already returned with contributions so timezone edges (e.g. EAT UTC+3)
+// never drop a commit you just pushed.
+const today = new Date().toISOString().slice(0, 10);
+const days = allDays.filter((d) => d.date <= today || d.count >= 1);
+const latestActiveDate =
+  days.filter((d) => d.count >= 1).at(-1)?.date ?? today;
+const effectiveToday = latestActiveDate > today ? latestActiveDate : today;
 
   let longestStreak = 0;
   let running = 0;
@@ -49,10 +53,10 @@ function computeStats(weeks: ContributionWeek[]) {
   // Current streak: counts back from today; if today is 0, checks yesterday so
   // the user gets a chance to keep the streak alive before the day ends.
   const dayMap = new Map(days.map((d) => [d.date, d.count]));
-  const todayCount = dayMap.get(today) ?? 0;
-  const contributedToday = todayCount >= 1;
+const todayCount = dayMap.get(effectiveToday) ?? 0;
+const contributedToday = todayCount >= 1;
 
-  const cursor = new Date(`${today}T00:00:00Z`);
+const cursor = new Date(`${effectiveToday}T00:00:00Z`);
   if (!contributedToday) {
     cursor.setUTCDate(cursor.getUTCDate() - 1);
   }
@@ -214,11 +218,19 @@ export async function GET() {
     ]);
 
     if (!reposRes.ok) {
-      return NextResponse.json(
-        { error: `GitHub API error (${reposRes.status}) while loading repositories.` },
-        { status: reposRes.status }
-      );
-    }
+  const errBody = await reposRes.json().catch(() => ({}));
+  const remaining = reposRes.headers.get("x-ratelimit-remaining");
+  const hint =
+    reposRes.status === 403 && remaining === "0"
+      ? " (Rate limit hit — add a GitHub Personal Access Token in Settings for 5,000 req/hr)"
+      : "";
+  return NextResponse.json(
+    {
+      error: `GitHub API error (${reposRes.status}): ${errBody.message || "Request rejected"}${hint}`,
+    },
+    { status: reposRes.status }
+  );
+}
 
     const reposData = await reposRes.json();
     const eventsData = eventsRes.ok ? await eventsRes.json() : [];
@@ -318,7 +330,7 @@ export async function GET() {
     }
 
     // Latest commits across top 3 recently pushed repos
-    const topRepos = Array.isArray(reposData) ? reposData.slice(0, 3) : [];
+    const topRepos = token && Array.isArray(reposData) ? reposData.slice(0, 3) : [];
     const commitLists = await Promise.all(
       topRepos.map(async (repo: { full_name: string }) => {
         const res = await fetch(
