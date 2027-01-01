@@ -36,3 +36,8 @@ body::before {
 }
 
 .orb { display: none; }
+
+/* globe photo behind every page, with a neutral (not blue) shade */
+body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: linear-gradient(#0006, #0009), url("/globe.jpg") center / cover no-repeat, #07080c; }
+.orb { display: none; }

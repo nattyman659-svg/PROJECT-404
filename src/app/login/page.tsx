@@ -38,7 +38,11 @@ export default function LoginPage() {
   return (
     <main className="min-h-screen max-w-6xl mx-auto grid lg:grid-cols-2 gap-12 items-center px-5 py-10 text-slate-100">
       <section>
-        <p className="font-bold tracking-widest text-emerald-400 mb-6">PROJECT 404</p>
+        <div className="mb-6 w-fit text-center">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo.png" alt="" className="w-56 sm:w-72" />
+          <p className="text-2xl font-extrabold tracking-[0.25em] text-orange-400">PROJECT 404</p>
+        </div>
         <h1 className="text-4xl sm:text-6xl font-extrabold leading-tight">Your code, all in one place</h1>
         <p className="mt-5 text-lg text-slate-300 max-w-md">Track your GitHub streak, keep your files safe and save your notes.</p>
         <div className="orb hidden lg:block w-64 h-64 mt-12" aria-hidden="true" />
