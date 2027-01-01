@@ -113,11 +113,11 @@ interface NoteItem {
 }
 
 const HEATMAP_COLORS: Record<number, string> = {
-  0: "bg-[#161b22] border-[#1f2630]",
-  1: "bg-[#0e4429] border-[#135c38]",
-  2: "bg-[#006d32] border-[#0a8742]",
-  3: "bg-[#26a641] border-[#33bf51]",
-  4: "bg-[#39d353] border-[#56e56e]",
+  0: "bg-[#14225c] border-[#22336f]",
+  1: "bg-[#14506a] border-[#1b6a82]",
+  2: "bg-[#1c8f99] border-[#29a9ae]",
+  3: "bg-[#45d3c8] border-[#5fe3d8]",
+  4: "bg-[#70f8e8] border-[#b5fdf4]",
 };
 
 const LANG_COLORS: Record<string, string> = {
@@ -140,6 +140,19 @@ const LANG_COLORS: Record<string, string> = {
 };
 
 const STORAGE_LIMIT_BYTES = 5 * 1024 * 1024 * 1024; // 5 GB Neon Free
+
+// One safe request helper: never throws, and sends you to sign in if the session ended
+async function api(url: string, init?: RequestInit) {
+  try {
+    const res = await fetch(url, init);
+    if (res.status === 401) window.location.href = "/login";
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok && !data.error) data.error = `Server error (${res.status})`;
+    return { ok: res.ok, data };
+  } catch {
+    return { ok: false, data: { error: "Network problem. Check your connection." } as Record<string, never> & { error: string } };
+  }
+}
 
 function formatBytes(bytes: number) {
   if (bytes < 1024) return `${bytes} B`;
@@ -355,9 +368,9 @@ export default function DashboardClient({ userEmail }: { userEmail: string }) {
   const loadGitHub = useCallback(async () => {
     setGhLoading(true);
     try {
-      const res = await fetch("/api/github");
-      const data = await res.json();
-      if (!res.ok) {
+      const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+      const { ok, data } = await api(`/api/github?tz=${encodeURIComponent(tz)}`);
+      if (!ok) {
         setBanner({ type: "error", text: data.error || "GitHub fetch failed" });
       } else {
         setGhConfigured(data.configured);
@@ -374,21 +387,20 @@ export default function DashboardClient({ userEmail }: { userEmail: string }) {
   }, []);
 
   const loadFiles = useCallback(async () => {
-    const res = await fetch("/api/files");
-    const data = await res.json();
-    if (res.ok) setFiles(data.files || []);
+    const { ok, data } = await api("/api/files");
+    if (ok) setFiles(data.files || []);
+    else setBanner({ type: "error", text: data.error });
   }, []);
 
   const loadNotes = useCallback(async () => {
-    const res = await fetch("/api/notes");
-    const data = await res.json();
-    if (res.ok) setNotes(data.notes || []);
+    const { ok, data } = await api("/api/notes");
+    if (ok) setNotes(data.notes || []);
+    else setBanner({ type: "error", text: data.error });
   }, []);
 
   const loadSettings = useCallback(async () => {
-    const res = await fetch("/api/settings");
-    const data = await res.json();
-    if (res.ok) {
+    const { ok, data } = await api("/api/settings");
+    if (ok) {
       setSettingUsername(data.githubUsername || "");
       setHasSavedToken(Boolean(data.hasToken));
     }
@@ -407,67 +419,47 @@ export default function DashboardClient({ userEmail }: { userEmail: string }) {
     router.refresh();
   }
 
+  // Uploads one file, or every file in a folder, one after another
   async function handleFileUpload(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const picked = Array.from(e.target.files ?? []);
+    e.target.value = "";
+    const list = picked.filter((f) => !/(^|\/)(node_modules|\.git)\//.test(f.webkitRelativePath));
+    if (!list.length) return;
     setUploading(true);
     setBanner(null);
+    const failed: string[] = [];
 
-    try {
-      const contentType = file.type || "application/octet-stream";
-
-      const presignRes = await fetch("/api/files/presign", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fileName: file.name, contentType }),
-      });
-      const presignData = await presignRes.json();
-      if (!presignRes.ok) {
-        throw new Error(presignData.error || "Could not prepare upload");
+    for (const [i, file] of list.entries()) {
+      const name = file.webkitRelativePath || file.name;
+      setBanner({ type: "ok", text: `Uploading ${i + 1} of ${list.length}: ${name}` });
+      try {
+        const contentType = file.type || "application/octet-stream";
+        const json = { "Content-Type": "application/json" };
+        const pre = await api("/api/files/presign", { method: "POST", headers: json, body: JSON.stringify({ fileName: name, contentType }) });
+        if (!pre.ok) throw new Error(pre.data.error);
+        const put = await fetch(pre.data.uploadUrl, { method: "PUT", headers: { "Content-Type": contentType }, body: file });
+        if (!put.ok) throw new Error("Storage rejected the file");
+        const meta = await api("/api/files", { method: "POST", headers: json, body: JSON.stringify({ name, storageKey: pre.data.storageKey, mimeType: contentType, sizeBytes: file.size }) });
+        if (!meta.ok) throw new Error(meta.data.error);
+      } catch (err) {
+        failed.push(`${name} (${err instanceof Error ? err.message : "failed"})`);
       }
-
-      const putRes = await fetch(presignData.uploadUrl, {
-        method: "PUT",
-        headers: { "Content-Type": contentType },
-        body: file,
-      });
-      if (!putRes.ok) {
-        throw new Error("Direct upload to Neon Object Storage failed.");
-      }
-
-      const metaRes = await fetch("/api/files", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          name: file.name,
-          storageKey: presignData.storageKey,
-          mimeType: contentType,
-          sizeBytes: file.size,
-        }),
-      });
-      if (!metaRes.ok) {
-        throw new Error("File uploaded, but saving metadata in Neon Postgres failed.");
-      }
-
-      await loadFiles();
-      setBanner({ type: "ok", text: `Uploaded "${file.name}" permanently to Neon Storage.` });
-    } catch (err) {
-      setBanner({
-        type: "error",
-        text: err instanceof Error ? err.message : "Upload failed",
-      });
-    } finally {
-      e.target.value = "";
-      setUploading(false);
     }
+
+    await loadFiles();
+    setUploading(false);
+    setBanner(
+      failed.length
+        ? { type: "error", text: `${failed.length} of ${list.length} failed: ${failed.slice(0, 3).join(", ")}` }
+        : { type: "ok", text: `Uploaded ${list.length} ${list.length === 1 ? "file" : "files"}.` }
+    );
   }
 
   async function handleDeleteFile(id: string) {
-    const res = await fetch(`/api/files?id=${encodeURIComponent(id)}`, { method: "DELETE" });
-    if (res.ok) {
-      setFiles((prev) => prev.filter((f) => f.id !== id));
-      setBanner({ type: "ok", text: "File deleted from Neon." });
-    }
+    if (!window.confirm("Delete this file for good?")) return;
+    const { ok, data } = await api(`/api/files?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (ok) setFiles((prev) => prev.filter((f) => f.id !== id));
+    setBanner(ok ? { type: "ok", text: "File deleted." } : { type: "error", text: data.error });
   }
 
   async function handleCreateNote(e: React.FormEvent) {
@@ -495,14 +487,20 @@ export default function DashboardClient({ userEmail }: { userEmail: string }) {
   }
 
   async function handleDeleteNote(id: string) {
-    const res = await fetch(`/api/notes?id=${encodeURIComponent(id)}`, { method: "DELETE" });
-    if (res.ok) setNotes((prev) => prev.filter((n) => n.id !== id));
+    if (!window.confirm("Delete this note for good?")) return;
+    const { ok, data } = await api(`/api/notes?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (ok) setNotes((prev) => prev.filter((n) => n.id !== id));
+    else setBanner({ type: "error", text: data.error });
   }
 
-  function handleCopyNote(id: string, text: string) {
-    navigator.clipboard.writeText(text);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 1500);
+  async function handleCopyNote(id: string, text: string) {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 1500);
+    } catch {
+      setBanner({ type: "error", text: "Could not copy. Select the text instead." });
+    }
   }
 
   async function handleSaveSettings(e: React.FormEvent) {
@@ -510,29 +508,29 @@ export default function DashboardClient({ userEmail }: { userEmail: string }) {
     setSavingSettings(true);
     setBanner(null);
 
-    const res = await fetch("/api/settings", {
+    const { ok, data } = await api("/api/settings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ githubUsername: settingUsername, githubToken: settingToken }),
     });
-    if (res.ok) {
+    if (ok) {
       setSettingToken("");
       await loadSettings();
       await loadGitHub();
-      setBanner({ type: "ok", text: "GitHub settings saved securely in Neon Postgres." });
+      setBanner({ type: "ok", text: "GitHub settings saved." });
     } else {
-      const data = await res.json();
-      setBanner({ type: "error", text: data.error || "Failed to save settings" });
+      setBanner({ type: "error", text: data.error });
     }
     setSavingSettings(false);
   }
 
   async function handleClearToken() {
-    await fetch("/api/settings", {
+    const { ok, data } = await api("/api/settings", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ githubUsername: settingUsername, clearToken: true }),
     });
+    if (!ok) return setBanner({ type: "error", text: data.error });
     setHasSavedToken(false);
     setBanner({ type: "ok", text: "GitHub token removed." });
     loadGitHub();
@@ -554,7 +552,7 @@ export default function DashboardClient({ userEmail }: { userEmail: string }) {
   const contributedToday = contributions?.contributedToday ?? false;
 
   return (
-    <div className="min-h-screen bg-[#070b12] text-slate-100 relative overflow-x-clip">
+    <div className="min-h-screen bg-transparent text-slate-100 relative overflow-x-clip">
       {/* Subtle ambient background glow */}
       <div className="pointer-events-none fixed inset-0 bg-[radial-gradient(ellipse_at_top_left,rgba(16,185,129,0.12),transparent_45%),radial-gradient(ellipse_at_top_right,rgba(56,189,248,0.08),transparent_40%)]" />
 
@@ -950,16 +948,31 @@ export default function DashboardClient({ userEmail }: { userEmail: string }) {
                 </div>
               </div>
 
+              <div className="flex flex-wrap gap-2">
               <label className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm cursor-pointer transition shadow-lg shadow-emerald-500/20 w-fit">
                 <Upload className="w-4 h-4" />
-                {uploading ? "Uploading..." : "Upload File"}
+                {uploading ? "Uploading..." : "Upload Files"}
                 <input
                   type="file"
+                  multiple
                   className="hidden"
                   disabled={uploading}
                   onChange={handleFileUpload}
                 />
               </label>
+              <label className="inline-flex items-center justify-center gap-2 px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-sm cursor-pointer transition shadow-lg shadow-emerald-500/20 w-fit">
+                <Upload className="w-4 h-4" />
+                {uploading ? "Uploading..." : "Upload Folder"}
+                <input
+                  type="file"
+                  multiple
+                  {...{ webkitdirectory: "" }}
+                  className="hidden"
+                  disabled={uploading}
+                  onChange={handleFileUpload}
+                />
+              </label>
+              </div>
             </div>
 
             <input

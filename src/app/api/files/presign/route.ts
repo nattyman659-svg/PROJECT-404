@@ -13,7 +13,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "fileName is required" }, { status: 400 });
   }
 
-  const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_");
+  const safeName = fileName.replace(/[^a-zA-Z0-9._-]/g, "_").replace(/\.{2,}/g, ".").slice(-180);
   const storageKey = `${user.id}/${Date.now()}-${safeName}`;
   const uploadUrl = await createUploadUrl(storageKey, contentType);
 

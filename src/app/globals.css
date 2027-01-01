@@ -1,1 +1,26 @@
+@import url("https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Unbounded:wght@600;800&display=swap");
 @import "tailwindcss";
+
+/* Global Talent theme: abyss navy, ice white, aqua jade, baby pink */
+@theme {
+  --color-slate-100: #effffd; --color-slate-200: #dff6f8; --color-slate-300: #c3d3ee;
+  --color-slate-400: #a3b1dc; --color-slate-500: #7886bb; --color-slate-700: #2d428a;
+  --color-slate-800: #1e2f6c; --color-slate-900: #0e1b4d; --color-slate-950: #08123a;
+  --color-emerald-300: #a6fbf0; --color-emerald-400: #70f8e8; --color-emerald-500: #45e8d6; --color-emerald-950: #072c40;
+  --color-violet-400: #f8b8d0;
+}
+body { font-family: Inter, system-ui, sans-serif; min-height: 100vh;
+  background: radial-gradient(60rem 40rem at 85% -10%, #70f8e826, transparent), radial-gradient(50rem 40rem at -10% 110%, #f8b8d022, transparent), #08123a fixed; }
+h1, h2, h3 { font-family: Unbounded, Inter, sans-serif; }
+.rounded-2xl { border-radius: 1.5rem; }
+button, label, a { transition: transform .2s, background-color .2s, border-color .2s; }
+button:not(:disabled):hover { transform: translateY(-1px); }
+:focus-visible { outline: 2px solid #70f8e8; outline-offset: 2px; }
+main > section > * { animation: rise .6s both; }
+main > section > *:nth-child(2) { animation-delay: .08s; }
+main > section > *:nth-child(3) { animation-delay: .16s; }
+@keyframes rise { from { opacity: 0; translate: 0 24px; } }
+.orb { border-radius: 50%; background: radial-gradient(circle at 35% 30%, #effffd, #70f8e8 18%, #12607a 45%, #08123a 70%); box-shadow: 0 0 90px #70f8e866;
+  animation: float 6s ease-in-out infinite; }
+@keyframes float { 50% { translate: 0 -18px; } }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

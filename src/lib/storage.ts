@@ -47,7 +47,7 @@ export async function createUploadUrl(key: string, contentType: string) {
 }
 
 export async function createDownloadUrl(key: string, fileName: string) {
-  const safeFileName = fileName.replace(/["\r\n]/g, "_");
+  const safeFileName = fileName.split("/").pop()!.replace(/["\r\n]/g, "_");
   const command = new GetObjectCommand({
     Bucket: getBucket(),
     Key: key,
