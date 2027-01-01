@@ -24,3 +24,15 @@ main > section > *:nth-child(3) { animation-delay: .16s; }
   animation: float 6s ease-in-out infinite; }
 @keyframes float { 50% { translate: 0 -18px; } }
 @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    linear-gradient(#08123acc, #08123ae6),
+    url("/globe.jpg") center / cover no-repeat;
+}
+
+.orb { display: none; }
