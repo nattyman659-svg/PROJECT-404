@@ -21,14 +21,13 @@ function getLevel(count: number): 0 | 1 | 2 | 3 | 4 {
   return 4;
 }
 
-function computeStats(weeks: ContributionWeek[]) {
+function computeStats(weeks: ContributionWeek[], today: string) {
   const allDays = weeks
     .flatMap((w) => w.days)
     .sort((a, b) => a.date.localeCompare(b.date));
 
 // Include any day already returned with contributions so timezone edges (e.g. EAT UTC+3)
 // never drop a commit you just pushed.
-const today = new Date().toISOString().slice(0, 10);
 const days = allDays.filter((d) => d.date <= today || d.count >= 1);
 const latestActiveDate =
   days.filter((d) => d.count >= 1).at(-1)?.date ?? today;
@@ -120,7 +119,16 @@ function buildWeeksFromEvents(events: Array<{ created_at: string }>): Contributi
   return weeks;
 }
 
-export async function GET() {
+function todayIn(timeZone: string | null) {
+  try {
+    return new Intl.DateTimeFormat("en-CA", { timeZone: timeZone || "UTC" }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+}
+
+export async function GET(req: Request) {
+  const today = todayIn(new URL(req.url).searchParams.get("tz"));
   const user = await getSessionUser();
   if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
@@ -205,7 +213,13 @@ export async function GET() {
       }
     }
 
-    const reposUrl = token
+    let ownAccount = false;
+    if (token) {
+      const own = await fetch("https://api.github.com/user", { headers, cache: "no-store" });
+      if (own.ok) ownAccount = (await own.json()).login.toLowerCase() === resolvedUsername.toLowerCase();
+    }
+
+    const reposUrl = ownAccount
       ? "https://api.github.com/user/repos?sort=pushed&per_page=12&affiliation=owner,collaborator"
       : `https://api.github.com/users/${encodeURIComponent(resolvedUsername)}/repos?sort=pushed&per_page=12`;
 
@@ -301,7 +315,7 @@ export async function GET() {
             })
           );
 
-          const stats = computeStats(weeks);
+          const stats = computeStats(weeks, today);
           contributions = {
             source: "graphql",
             ...stats,
@@ -318,7 +332,7 @@ export async function GET() {
     // Fallback: build calendar from public events when no token is provided
     if (!contributions) {
       const weeks = buildWeeksFromEvents(Array.isArray(eventsData) ? eventsData : []);
-      const stats = computeStats(weeks);
+      const stats = computeStats(weeks, today);
       contributions = {
         source: "events",
         ...stats,
